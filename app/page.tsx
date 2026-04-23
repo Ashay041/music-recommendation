@@ -477,6 +477,7 @@ export default function Home() {
               type="button"
               onClick={handleClearListening}
               className="font-semibold text-neutral-900 underline decoration-2 decoration-black underline-offset-2 hover:text-[#e85d8e]"
+              suppressHydrationWarning
             >
               Clear listening history
             </button>
