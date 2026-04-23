@@ -6,10 +6,10 @@ import {
   loadListeningHistory,
   recordPreviewListen,
 } from "@/lib/listening";
-import { nextDemoScene } from "@/lib/demo-scenes";
 import { VibeDesktopToast } from "@/components/VibeDesktopToast";
 import { VibePlayerWidget } from "@/components/VibePlayerWidget";
 import { postVibeOsNotification } from "@/lib/os-notification";
+import { collectSignals } from "@/lib/signals";
 import type { DeezerTrack, InferenceResult } from "@/lib/types";
 
 const PRIVACY_KEY = "vibecheck_demo_privacy_ok_v1";
@@ -71,19 +71,33 @@ export default function Home() {
     setLoading(true);
     setErr(null);
     try {
-      await new Promise((r) => setTimeout(r, 550));
-
       const cycleId =
         typeof crypto !== "undefined" && "randomUUID" in crypto
           ? crypto.randomUUID()
           : String(Date.now());
 
-      const { inference: result, tracks: list } = nextDemoScene();
+      const idleMs = Date.now() - lastInteract.current;
+      const signals = await collectSignals(idleMs);
+
+      const inferRes = await fetch("/api/infer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(signals),
+      });
+      if (!inferRes.ok) throw new Error(`Inference failed: ${inferRes.status}`);
+      const result = (await inferRes.json()) as InferenceResult & { _source?: string };
+
+      const musicRes = await fetch(
+        `/api/music?q=${encodeURIComponent(result.deezer_search_query)}`
+      );
+      if (!musicRes.ok) throw new Error(`Music search failed: ${musicRes.status}`);
+      const list = (await musicRes.json()) as DeezerTrack[];
 
       console.table({
         cycle_id: cycleId,
-        mode: "demo_hardcoded",
-        previews: list.length,
+        source: result._source ?? "live",
+        mood: result.mood_label,
+        tracks: list.length,
       });
 
       setInference(result);
@@ -218,8 +232,7 @@ export default function Home() {
             </h1>
             {!inference && (
               <p className="mt-2 text-sm leading-relaxed text-neutral-700">
-                Pure browser demo — curated scenes & sample audio. No API keys, no
-                live LLM calls.
+                Collecting signals and reading your vibe with Gemini…
               </p>
             )}
           </header>
@@ -232,11 +245,11 @@ export default function Home() {
         {hydrated && !privacyOk && (
           <div className="rounded-3xl border-2 border-black bg-[#d8f8ee] p-5 shadow-[6px_6px_0_0_#000]">
             <p className="text-sm leading-relaxed text-neutral-800">
-              This build is <strong className="font-semibold text-neutral-900">offline-first for logic</strong>
-              : recommendations are hardcoded playlists for the hackathon demo.
-              Preview plays you tap can still be logged{" "}
+              VibeCheck reads passive signals (time, device, listening history) and uses{" "}
+              <strong className="font-semibold text-neutral-900">Gemini AI</strong> to infer your mood
+              and recommend music via iTunes. Preview plays are logged{" "}
               <strong className="font-semibold text-neutral-900">only on this device</strong>{" "}
-              — clear anytime in the footer. No accounts, no cloud inference.
+              — clear anytime in the footer. No accounts required.
             </p>
             <button
               type="button"
@@ -252,7 +265,7 @@ export default function Home() {
           <div className="flex flex-col items-center gap-4 py-20">
             <div className="h-12 w-12 animate-pulse rounded-full border-2 border-black bg-[#bfefff]" />
             <p className="text-sm font-medium text-neutral-700">
-              Loading demo scene…
+              Reading the room with Gemini…
             </p>
           </div>
         )}
@@ -469,8 +482,7 @@ export default function Home() {
             </button>
           </p>
           <p>
-            Demo build — scripted “vibe” copy + SoundHelix sample MP3s. Not clinical
-            advice. No API keys required.
+            Mood read by Gemini · Music via iTunes Search · Not clinical advice.
           </p>
         </footer>
       </main>
